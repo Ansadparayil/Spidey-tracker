@@ -13,8 +13,8 @@ static const Sprite* const DIZZY_CAST[] = {&SPRITE_DIZZY_UNMASKED, &SPRITE_DIZZY
 static const int DIZZY_COUNT = sizeof(DIZZY_CAST) / sizeof(DIZZY_CAST[0]);
 static const int RADAR_X = 170, RADAR_Y = 174, RADAR_R = 23;
 
-// Where the visitor rests (the middle of her picture), and how fast she slides.
-static const int PEEK_X = 204, PEEK_Y = 128, PEEK_SLIDE = 350;
+// How far from the centre a visitor rests, and how fast they slide in.
+static const int PEEK_R = 88, PEEK_SLIDE = 350;
 
 // The name plate at the top. It grows to fit the name. Long names sit lower,
 // where the round screen is wider. Tapping it opens the menu.
@@ -22,9 +22,12 @@ static const int PLATE_W = std::max<int>(80, (sizeof(HERO_NAME) - 1) * 6 + 24);
 static const int PLATE_Y = PLATE_W > 84 ? 18 : 12, PLATE_H = 17;
 
 // The drop-down menu. To add a switch: add it to struct Settings in app.h, then add a line here.
+// A line with no value opens the phone screen instead.
 struct MenuItem { const char* label; bool Settings::*value; };
 static const MenuItem MENU[] = {
   {"BACKGROUND", &Settings::background},
+  {"BALANCE", &Settings::balance},
+  {"PHONE", nullptr},
 };
 static const int MENU_ITEMS = sizeof(MENU) / sizeof(MENU[0]);
 static const int MENU_W = 124, MENU_Y = PLATE_Y + PLATE_H + 4, MENU_ROW = 26, MENU_H = MENU_ITEMS * MENU_ROW + 6;
@@ -53,7 +56,8 @@ void App::frame(const Input& in, uint32_t ms) {
 
   if ((int32_t)(ms - nextNew) >= 0) { addSighting(); nextNew = ms + NEW_SIGHTING_MS; }
   if (in.shake) {
-    if (mode == DIZZY) { if (!closeAt) sceneAt = std::max(sceneAt, ms - 1000); }   // keep him spinning
+    if (mode == PHONE) {}                                  // leave the instructions up
+    else if (mode == DIZZY) { if (!closeAt) sceneAt = std::max(sceneAt, ms - 1000); }   // keep him spinning
     else open(DIZZY, MID, MID);
   }
   touch(in, frames);
@@ -62,14 +66,11 @@ void App::frame(const Input& in, uint32_t ms) {
   if (mode == MAP) { drawMap(view); drawPeek(view); drawMenu(view); return; }
 
   uint32_t t = ms - sceneAt;
-  if (!closeAt && t > (mode == POP ? POP_MS : DIZZY_MS)) closeAt = ms;
+  if (mode != PHONE && !closeAt && t > (mode == POP ? POP_MS : DIZZY_MS)) closeAt = ms;
   float k = std::min(1.0f, t / (float)IRIS_MS);
   if (closeAt) k = 1 - (ms - closeAt) / (float)IRIS_MS;
   if (closeAt && k <= 0) {
-    if (mode == DIZZY && rand() % 100 < PEEK_CHANCE) {
-      peekOn = true; peekAt = ms;
-      visitor = VISITORS_COUNT < 2 || rand() % 100 < GWEN_CHANCE ? 0 : 1 + rand() % (VISITORS_COUNT - 1);
-    }
+    if (mode == DIZZY && rand() % 100 < PEEK_CHANCE) startPeek();
     mode = MAP; closeAt = 0;
     drawMap(view);
     return;
@@ -77,7 +78,9 @@ void App::frame(const Input& in, uint32_t ms) {
 
   bool overMap = mode == POP && !popBackground;      // no scene: he drops in over the live map
   if (overMap) drawMap(view);
-  if (mode == POP) drawPop(view, t); else drawDizzy(view, t);
+  if (mode == POP) drawPop(view, t);
+  else if (mode == DIZZY) drawDizzy(view, t);
+  else drawPhone(view);
   if (k < 1 && !overMap) {                  // circle wipe: map outside, scene inside
     drawMap(spare);
     float r = k * k * 235;
@@ -122,9 +125,10 @@ void App::tap(int x, int y) {
     return;
   }
   if (tapMenu(x, y)) return;
-  int px = x - PEEK_X, py = y - PEEK_Y;                     // tap the visitor: she ducks out
-  if (peekOn && px * px + py * py < 50 * 50) {
-    if (now - peekAt < PEEK_MS - PEEK_SLIDE) peekAt = now - (PEEK_MS - PEEK_SLIDE);
+  int px = x - peekX, py = y - peekY;                       // tap the visitor or the card: they duck out
+  bool onCard = peekWeather && y > 150 && y < 196 && abs(x - MID) < 76;
+  if (peekOn && (onCard || px * px + py * py < 50 * 50)) {
+    if (now - peekAt < peekTime() - PEEK_SLIDE) peekAt = now - (peekTime() - PEEK_SLIDE);
     return;
   }
   bool onAlert = alertSpot >= 0 && now - alertAt < ALERT_MS && y > 36 && y < 72 && abs(x - MID) < 70;
@@ -153,8 +157,9 @@ bool App::tapMenu(int x, int y) {
   int row = (y - MENU_Y - 3) / MENU_ROW;
   bool inside = abs(x - MID) <= MENU_W / 2 && y >= MENU_Y && y < MENU_Y + MENU_H;
   if (inside) {
-    bool& value = settings.*MENU[std::min(row, MENU_ITEMS - 1)].value;
-    value = !value;
+    const MenuItem& item = MENU[std::min(std::max(row, 0), MENU_ITEMS - 1)];
+    if (item.value) settings.*item.value = !(settings.*item.value);
+    else open(PHONE, x, y);
   } else menuOn = false;                                    // tap anywhere else to close it
   return true;
 }
@@ -281,25 +286,57 @@ void App::drawMenu(Canvas& c) {
   if (k < 1) return;                                        // words appear once it is fully open
   for (int i = 0; i < MENU_ITEMS; i++) {
     int y = MENU_Y + 3 + i * MENU_ROW + MENU_ROW / 2;
-    bool on = settings.*MENU[i].value;
-    c.text(MID - 24, y - 3, MENU[i].label, col::cream);
+    c.text(MID - MENU_W / 2 + 8 + (int)strlen(MENU[i].label) * 3, y - 3, MENU[i].label, col::cream);
     int sx = MID + 36;                                      // the switch
+    if (!MENU[i].value) {
+      c.panel(sx - 17, y - 8, 34, 16, col::ink, col::amber);
+      c.text(sx, y - 3, phone.online ? "ON" : "SET", col::glow);
+      continue;
+    }
+    bool on = settings.*MENU[i].value;
     c.panel(sx - 17, y - 8, 34, 16, on ? rgb(30, 110, 80) : col::ink, on ? col::green : col::grey);
     c.disc(on ? sx + 9 : sx - 9, y - 1, 4, on ? col::cream : col::grey);
-    c.text(on ? sx - 5 : sx + 4, y - 3, on ? "ON" : "OFF", on ? col::cream : col::grey);
+    c.text(on ? sx - 5 : sx + 5, y - 3, on ? "ON" : "OFF", on ? col::cream : col::grey);
   }
 }
 
-// After a shake a visitor pops in from the right, head first, and slides back out.
+// After a shake a visitor leans in from a random side, then slides back out.
+void App::startPeek() {
+  peekOn = true; peekAt = now;
+  visitor = VISITORS_COUNT < 2 || rand() % 100 < GWEN_CHANCE ? 0 : 1 + rand() % (VISITORS_COUNT - 1);
+  peekWeather = weather.ready;
+  // The weather card sits at the bottom, so weather visitors come from the sides or the top.
+  peekFrom = peekWeather ? 170 + rand() % 200 : rand() % 360;
+  float a = peekFrom * (float)M_PI / 180;
+  peekX = MID + (int)(cosf(a) * PEEK_R);
+  peekY = MID + (int)(sinf(a) * PEEK_R);
+}
+
 void App::drawPeek(Canvas& c) {
   if (!peekOn) return;
-  uint32_t t = now - peekAt;
-  if (t >= PEEK_MS) { peekOn = false; return; }
-  float in = std::min(1.0f, std::min<uint32_t>(t, PEEK_MS - t) / (float)PEEK_SLIDE);
+  uint32_t t = now - peekAt, stay = peekTime();
+  if (t >= stay) { peekOn = false; return; }
+  float in = std::min(1.0f, std::min<uint32_t>(t, stay - t) / (float)PEEK_SLIDE);
   in = 1 - (1 - in) * (1 - in);
+  float away = (1 - in) * 125 + (in == 1 ? 2 * sinf(t / 260.0f) : 0);     // slides outwards, then bobs
+  float a = peekFrom * (float)M_PI / 180;
+  // Feet point at the edge: upright from the bottom, upside down from the top, and a
+  // friendly lean (not flat on their side) from the left or right.
+  float turn = 90 - peekFrom + 35 * sinf((peekFrom - 90) * (float)M_PI / 180);
   const Sprite& who = *VISITORS[visitor];
-  float away = (1 - in) * 125 + (in == 1 ? 2 * sinf(t / 260.0f) : 0);     // slides along the tilt, then bobs
-  c.sprite(who, who.frameAt(t), PEEK_X + (int)(away * 0.82f), PEEK_Y + (int)(away * 0.57f));
+  c.spriteTurned(who, who.frameAt(t), peekX + (int)(cosf(a) * away), peekY + (int)(sinf(a) * away),
+                 VISITOR_SIZE, -turn);
+
+  if (!peekWeather || in < 1) return;
+  char line[32];
+  int degrees = (int)lroundf(settings.fahrenheit ? weather.temp * 1.8f + 32 : weather.temp);
+  snprintf(line, sizeof line, "%d%c %s", degrees, settings.fahrenheit ? 'F' : 'C', weatherName(weather.code));
+  const char* advice = weatherAdvice(weather);
+  int w = std::max(std::max(strlen(weather.place), strlen(line)), strlen(advice)) * 6 + 16;
+  c.panel(MID - w / 2, 151, w, 43, col::plum, col::amber);
+  c.text(MID, 157, weather.place, col::cream);
+  c.text(MID, 169, line, col::glow);
+  c.text(MID, 181, advice, col::cream);
 }
 
 // ---- Drawing: the two scenes ----------------------------------------------
@@ -381,4 +418,27 @@ void App::drawDizzy(Canvas& c, uint32_t t) {
   c.sprite(who, who.frameAt(t), MID, 98, 4, t / 180.0f);
   sparks(true);
   caption(c, DIZZY_TITLE, DIZZY_LINE);
+}
+
+// ---- Drawing: how to connect a phone ---------------------------------------
+void App::drawPhone(Canvas& c) {
+  c.fill(col::night);
+  c.disc(MID, MID, 112, col::amber);
+  c.disc(MID, MID, 110, col::plum);
+  if (phone.online) {
+    c.text(MID, 40, "CONNECTED TO", col::grey);
+    c.text(MID, 52, phone.wifi, col::cream);
+    c.text(MID, 80, "ON YOUR PHONE, OPEN", col::grey);
+    c.text(MID, 96, DEVICE_NAME ".LOCAL", col::glow, 2);
+    c.text(MID, 124, "OR", col::grey);
+    c.text(MID, 138, phone.address, col::cream);
+  } else {
+    c.text(MID, 34, "1. JOIN THIS WI-FI", col::grey);
+    c.text(MID, 48, SETUP_WIFI, col::glow, 2);
+    c.text(MID, 74, "PASSWORD", col::grey);
+    c.text(MID, 88, phone.setupPass, col::glow, 2);
+    c.text(MID, 116, "2. OPEN IN YOUR BROWSER", col::grey);
+    c.text(MID, 130, "192.168.4.1", col::glow, 2);
+  }
+  c.text(MID, 176, "TAP TO CLOSE", col::cream);
 }

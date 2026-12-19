@@ -28,6 +28,8 @@ struct Canvas {
   void ring(int cx, int cy, int r, uint16_t c);
   void line(int x0, int y0, int x1, int y1, uint16_t c);
   void text(int cx, int y, const char* s, uint16_t c, int scale = 1);    // centred on cx
+  // Enlarged and turned to any angle (degrees clockwise). For sprites up to 64x64.
+  void spriteTurned(const Sprite& s, int frame, int cx, int cy, float scale, float angle);
   void sprite(const Sprite& s, int frame, int cx, int cy, float wave = 0, float phase = 0);
 };
 

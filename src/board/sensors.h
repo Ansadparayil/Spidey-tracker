@@ -2,5 +2,5 @@
 #pragma once
 
 void sensorsBegin();
-bool touchRead(int& x, int& y);                    // true while a finger is down; canvas pixels
+bool touchRead(int& x, int& y);                    // true while a finger is down; screen pixels, 0-465
 bool accelRead(float& ax, float& ay, float& az);   // in g

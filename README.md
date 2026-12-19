@@ -14,17 +14,17 @@ artwork, see [assets/custom](assets/custom/README.md).
 | Drag or flick | Scrolls the map, with a soft stop at the edges |
 | Tap a badge | Opens the hero animation with the place and time |
 | Tap again, or wait | Closes it |
-| Tap the name plate | Drops down a menu. **Background** off makes him drop in over the live map. Remembered after power-off |
+| Tap the name plate | Drops down a menu: **Background** (off = he drops in over the live map), **Balance** (keeps the picture upright as you turn it) and **Phone**. Remembered after power-off |
 | Tap the alert card | Jumps to the new sighting |
 | Tap the radar | Jumps to the newest sighting |
-| Shake | A dizzy character picked at random, then a random visitor pops in over the map (tap to send them away) |
+| Shake | A dizzy character picked at random, then a random visitor leans in from a random side with the weather and a tip (tap to send them away) |
 
 Badges are red when fresh, then green, then grey. A yellow arrow on the rim points to
-the newest sighting when it is off screen. Sightings are made up by the device: there is no live data.
+the newest sighting when it is off screen. Sightings are made up by the device: there is no live data behind them. The weather is real.
 
 ## Quick start
 
-Try it on your Mac first, no board needed (`brew install sdl2` once; press **S** to shake):
+Try it on your Mac first, no board needed (`brew install sdl2` once; press **S** to shake, **W** to change the weather):
 
 ```bash
 ./sim/run.sh
@@ -37,6 +37,19 @@ pio run -t upload
 ```
 
 New to this? [docs/BUILD_GUIDE.md](docs/BUILD_GUIDE.md) goes step by step and explains how it all works.
+
+## Connect your phone
+
+1. On the tracker, tap the name plate, then **PHONE**.
+2. On your phone, join the Wi-Fi it shows, using the password on the screen.
+3. The settings page may open by itself. If not, open `http://192.168.4.1` in your browser.
+4. Enter your home Wi-Fi and wait for "Connected". Then search for your town and choose it.
+
+From then on, join your home Wi-Fi and open `http://spidey.local`. The board only supports 2.4 GHz Wi-Fi.
+
+**Good to know:** your Wi-Fi password is stored on the board, unencrypted. Anyone on your home Wi-Fi can open
+the settings page, though it never shows the password. Your town's position (rounded to about 1 km) is sent to
+[Open-Meteo](https://open-meteo.com), which supplies the weather. Its free service is for non-commercial use.
 
 ## How the files connect
 
@@ -62,6 +75,9 @@ src/board/display.cpp   src/board/sensors.cpp
    (AMOLED panel)        (touch and motion)
 ```
 
+`src/main.cpp` also connects `src/board/phone.cpp` (Wi-Fi, weather fetch), which serves the page in
+`src/board/phone_page.h`.
+
 `src/app` never touches the hardware. It receives "finger here" or "shaken" and draws a
 picture. That is why the same code runs on both the board and your Mac.
 
@@ -76,6 +92,9 @@ picture. That is why the same code runs on both the board and your Mac.
 | Other colours | `namespace col` in `src/app/canvas.h` | upload |
 | Name plate, radar, badges, alert card | `drawMap` and `drawHud` in `src/app/app.cpp` | upload |
 | Scene backgrounds and captions | `drawPop` and `drawDizzy` in `src/app/app.cpp` | upload |
+| Weather tips and what triggers them | `weatherAdvice` in `src/app/weather.h` | upload |
+| The phone page | `src/board/phone_page.h` | upload |
+| How Balance reacts | `src/app/balance.h` | upload |
 | Switches in the drop-down menu | `Settings` in `src/app/app.h`, `MENU` in `src/app/app.cpp`, and the saving lines in `src/main.cpp` | upload |
 | What a tap does | `App::tap` in `src/app/app.cpp` | upload |
 | The hero, using your own art | files in `assets/custom/` | `python3 tools/make_sprites.py`, upload |

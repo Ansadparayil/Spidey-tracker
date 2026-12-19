@@ -1,5 +1,5 @@
 // Runs the real src/app code on a Mac, with a window in place of the AMOLED.
-//   ./sim/run.sh                 window: drag, click a badge, press S to shake
+//   ./sim/run.sh                 window: drag, click a badge, S = shake, W = change the weather
 //   ./sim/run.sh --check         automatic tests, no window
 //   ./sim/run.sh --shots DIR     saves pictures of every screen, no window
 #include <SDL.h>
@@ -22,6 +22,21 @@ static void restart() {
   ms = 1000000;
   app->begin(canvasMem.data(), spareMem.data(), mapMem.data(), ms);
 }
+// Made-up weather to try, as the simulator has no Wi-Fi. The last one is "not set up yet".
+static void nextWeather() {
+  static const struct { float temp, feels, wind, uv; int rain, code; } days[] = {
+    {8, 6, 8, 0, 90, 61}, {24, 24, 10, 6, 0, 0}, {11, 10, 12, 1, 10, 3}, {-1, -5, 9, 1, 30, 73},
+    {19, 19, 48, 2, 10, 2}, {21, 21, 8, 2, 0, 1}, {17, 17, 20, 1, 80, 95}};
+  static int i = 0;
+  const int n = sizeof days / sizeof days[0];
+  Weather w;
+  if (i < n) { w.ready = true; strcpy(w.place, "LONDON"); w.temp = days[i].temp; w.feels = days[i].feels;
+               w.wind = days[i].wind; w.uv = days[i].uv; w.rain = days[i].rain; w.code = days[i].code; }
+  app->weather = w;
+  printf("Weather: %s\n", w.ready ? weatherAdvice(w) : "not set up");
+  i = (i + 1) % (n + 1);
+}
+
 static void run(int duration, Input in = {}) {
   for (int t = 0; t < duration; t += 16) { ms += 16; app->frame(in, ms); in.shake = false; }
 }
@@ -49,10 +64,17 @@ static int shots(std::string d) {
   run(1300);                        save(d + "4_pop.bmp");
   restart(); run(16, {false, 0, 0, true}); run(1500); save(d + "5_dizzy.bmp");
   restart(); press(CANVAS / 2, 26); run(300); save(d + "9_menu.bmp");
-  press(CANVAS / 2 + 36, 55); press(20, 116); run(100);      // background off, close the menu
+  press(CANVAS / 2 + 36, 55); press(20, 150); run(100);      // background off, close the menu
   press(205 - (int)app->map.x, 317 - (int)app->map.y); run(600); save(d + "9_over1.bmp");
   run(1800); save(d + "9_over2.bmp");
-  restart(); run(16, {false, 0, 0, true}); run(DIZZY_MS + IRIS_MS + 900); save(d + "9_peek.bmp");
+  restart(); strcpy(app->phone.setupPass, "48201573");       // made-up password for the picture
+  press(CANVAS / 2, 26); press(CANVAS / 2 + 36, 110); run(600); save(d + "a_phone1.bmp");
+  app->phone.online = true; strcpy(app->phone.wifi, "HOME WIFI"); strcpy(app->phone.address, "192.168.1.42");
+  run(100); save(d + "a_phone2.bmp");
+  for (int i = 0; i < 6; i++) {
+    restart(); srand(i * 7 + 3); if (i < 4) nextWeather();
+    run(16, {false, 0, 0, true}); run(DIZZY_MS + IRIS_MS + 900); save(d + "b_visit" + std::to_string(i) + ".bmp");
+  }
   restart(); run(NEW_SIGHTING_MS / 2 + 1000); save(d + "6_alert.bmp");
   restart(); for (int i = 0; i < 6; i++) swipe(60, 180, 180, 60); run(1500); save(d + "7_corner.bmp");
   restart(); for (int i = 0; i < 6; i++) swipe(180, 60, 60, 180); run(1500); save(d + "8_corner.bmp");
@@ -84,7 +106,7 @@ static int checks() {
   for (int i = 0; i < 300; i++) {
     run(16, {false, 0, 0, true}); cast[app->dizzyCast()]++;
     run(DIZZY_MS + 600); visits += app->peeking();
-    run(PEEK_MS);
+    run(WEATHER_MS);
   }
   check("shakes pick both characters", cast[0] > 90 && cast[1] > 90 && cast[0] + cast[1] == 300);
   check("the visitor pops in after a shake, then leaves", visits >= 300 * PEEK_CHANCE / 100 - 60 && !app->peeking());
@@ -114,8 +136,9 @@ int main(int argc, char** argv) {
   if (argc > 2 && !strcmp(argv[1], "--shots")) return shots(argv[2]);
   if (argc > 1 && !strcmp(argv[1], "--check")) return checks();
   restart();
+  nextWeather();
   SDL_Init(SDL_INIT_VIDEO);
-  SDL_Window* w = SDL_CreateWindow("Tracker simulator: drag, click, S = shake", SDL_WINDOWPOS_CENTERED,
+  SDL_Window* w = SDL_CreateWindow("Tracker simulator: drag, click, S = shake, W = weather", SDL_WINDOWPOS_CENTERED,
                                    SDL_WINDOWPOS_CENTERED, CANVAS * 3, CANVAS * 3, 0);
   SDL_Renderer* r = SDL_CreateRenderer(w, -1, SDL_RENDERER_PRESENTVSYNC);
   SDL_Texture* tex = SDL_CreateTexture(r, SDL_PIXELFORMAT_RGB565, SDL_TEXTUREACCESS_STREAMING, CANVAS, CANVAS);
@@ -127,6 +150,7 @@ int main(int argc, char** argv) {
     while (SDL_PollEvent(&e)) {
       if (e.type == SDL_QUIT) quit = true;
       if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_s) in.shake = true;
+      if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_w) nextWeather();
       if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_ESCAPE) quit = true;
     }
     int mx, my;

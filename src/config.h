@@ -33,7 +33,9 @@
 #define POP_MS          6500   // closes by itself after this (or tap to close)
 #define DIZZY_MS        4500
 #define PEEK_CHANCE     100    // % of shakes after which someone pops in over the map
-#define PEEK_MS         3200   // how long she stays (tap her to send her away)
+#define PEEK_MS         3200   // how long a visitor stays (tap to send them away)
+#define WEATHER_MS      7000   // ...and when they are telling you the weather
+#define VISITOR_SIZE    2.4f   // how much visitors are enlarged
 #define GWEN_CHANCE     40     // % of visits that are Gwen (the first visitor); the rest are random
 #define IRIS_MS         380    // circle wipe open and close
 
@@ -41,6 +43,11 @@
 #define SHAKE_G         0.9f   // push needed, in g. Lower = more sensitive
 #define SHAKE_SWINGS    3      // back-and-forth swings needed...
 #define SHAKE_WINDOW_MS 900    // ...within this time
+
+// ---- Phone and weather ------------------------------------------------
+#define DEVICE_NAME      "spidey"          // the phone page is http://spidey.local
+#define SETUP_WIFI       "SPIDEY-TRACKER"  // Wi-Fi the board makes for first-time setup
+#define WEATHER_EVERY_MS 900000            // fetch the weather every 15 minutes
 
 // ---- Pins (fixed by the board, from Waveshare's pin table) ------------
 #define PIN_LCD_CS   9

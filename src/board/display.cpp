@@ -2,6 +2,7 @@
 #include <Arduino.h>
 #include <driver/spi_master.h>
 #include <esp_heap_caps.h>
+#include <math.h>
 #include "../config.h"
 
 // Waveshare fits one of two controller chips. They need slightly different
@@ -57,6 +58,7 @@ static void command(uint8_t cmd, std::initializer_list<uint8_t> data = {}) {
 }
 
 bool displayBegin() {
+  displayTurn(0);
   pinMode(PIN_LCD_EN, OUTPUT);
   digitalWrite(PIN_LCD_EN, HIGH);                        // panel power
   pinMode(PIN_LCD_RST, OUTPUT);
@@ -105,26 +107,50 @@ bool displayBegin() {
 
 void displayBrightness(uint8_t level) { command(0x51, {level}); }
 
-// Copies canvas rows into a stripe: rotate, double each pixel, swap bytes.
+// ---- Turning the picture. SCREEN_ROTATION plus whatever Balance mode asks for.
+static float turnCos = 1, turnSin = 0;
+static bool turned = false;
+
+void displayTurn(float degrees) {
+  degrees = remainderf(degrees + SCREEN_ROTATION, 360);
+  turned = degrees != 0;
+  turnCos = cosf(degrees * DEG_TO_RAD);
+  turnSin = sinf(degrees * DEG_TO_RAD);
+}
+
+void displayToCanvas(int px, int py, int& x, int& y) {
+  float dx = px - (PANEL - 1) / 2.0f, dy = py - (PANEL - 1) / 2.0f;
+  x = constrain((int)((dx * turnCos + dy * turnSin + PANEL / 2) / 2), 0, CANVAS - 1);
+  y = constrain((int)((dy * turnCos - dx * turnSin + PANEL / 2) / 2), 0, CANVAS - 1);
+}
+
+// Copies canvas rows into a stripe: double each pixel and swap its bytes.
 static void fillStripe(uint16_t* out, const uint16_t* canvas, int row, int rows) {
-  for (int y = row; y < row + rows; y++, out += PANEL * 2) {
-    const uint16_t* p;
-    int step;
-#if SCREEN_ROTATION == 90
-    p = canvas + (CANVAS - 1) * CANVAS + y; step = -CANVAS;
-#elif SCREEN_ROTATION == 180
-    p = canvas + CANVAS * CANVAS - 1 - y * CANVAS; step = -1;
-#elif SCREEN_ROTATION == 270
-    p = canvas + CANVAS - 1 - y; step = CANVAS;
-#else
-    p = canvas + y * CANVAS; step = 1;
-#endif
-    uint16_t* o = out;
-    for (int x = 0; x < CANVAS; x++, p += step) {
-      uint16_t c = __builtin_bswap16(*p);
-      *o++ = c; *o++ = c;
+  if (!turned) {
+    for (int y = row; y < row + rows; y++, out += PANEL * 2) {
+      const uint16_t* p = canvas + y * CANVAS;
+      uint16_t* o = out;
+      for (int x = 0; x < CANVAS; x++) {
+        uint16_t c = __builtin_bswap16(*p++);
+        *o++ = c; *o++ = c;
+      }
+      memcpy(out + PANEL, out, PANEL * 2);
     }
-    memcpy(out + PANEL, out, PANEL * 2);
+    return;
+  }
+  // Turned: for each screen pixel inside the glass circle, look up where it came from.
+  // Positions are whole numbers with 16 extra bits of fraction, which is faster than floats.
+  const int stepU = (int)(turnCos * 32768), stepV = (int)(-turnSin * 32768);   // half a canvas pixel
+  const float mid = (PANEL - 1) / 2.0f, r = mid - 1;
+  for (int y = row * 2; y < (row + rows) * 2; y++, out += PANEL) {
+    float dy = y - mid, d = r * r - dy * dy;
+    int half = d > 0 ? (int)sqrtf(d) : 0, x0 = (int)mid - half, x1 = (int)mid + half;
+    memset(out, 0, PANEL * 2);
+    float dx = x0 - mid;
+    int u = (int)((dx * turnCos + dy * turnSin + PANEL / 2) * 32768);
+    int v = (int)((dy * turnCos - dx * turnSin + PANEL / 2) * 32768);
+    for (int x = x0; x <= x1; x++, u += stepU, v += stepV)
+      out[x] = __builtin_bswap16(canvas[(v >> 16) * CANVAS + (u >> 16)]);
   }
 }
 

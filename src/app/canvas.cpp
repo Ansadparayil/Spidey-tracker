@@ -107,3 +107,23 @@ void Canvas::sprite(const Sprite& s, int frame, int cx, int cy, float wave, floa
     }
   }
 }
+
+// For each canvas pixel nearby, work backwards to the sprite pixel that lands there.
+void Canvas::spriteTurned(const Sprite& s, int frame, int cx, int cy, float scale, float angle) {
+  static uint8_t cell[64 * 64];
+  int total = s.w * s.h;
+  if (total > (int)sizeof cell) return;
+  const uint8_t* p = s.rle + s.offsets[frame];
+  for (int i = 0; i < total; p += 2)
+    for (int n = p[0]; n > 0 && i < total; n--) cell[i++] = p[1];
+
+  float a = angle * (float)M_PI / 180, ca = cosf(a) / scale, sa = sinf(a) / scale;
+  int reach = (int)(sqrtf(s.w * s.w + s.h * s.h) * scale / 2) + 1;
+  for (int dy = -reach; dy <= reach; dy++)
+    for (int dx = -reach; dx <= reach; dx++) {
+      int u = (int)floorf(dx * ca + dy * sa + s.w / 2.0f), v = (int)floorf(dy * ca - dx * sa + s.h / 2.0f);
+      if ((unsigned)u >= s.w || (unsigned)v >= s.h) continue;
+      uint8_t c = cell[v * s.w + u];
+      if (c) dot(cx + dx, cy + dy, s.palette[c]);
+    }
+}

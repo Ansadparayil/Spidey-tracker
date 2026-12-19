@@ -43,17 +43,8 @@ bool touchRead(int& x, int& y) {
   if (readRegs(TOUCH, 0x02, d, 5) || readRegs(TOUCH, 0x02, d, 5)) {
     was = (d[0] & 0x0F) > 0;
     if (was) {
-      int px = constrain(((d[1] & 0x0F) << 8 | d[2]) / 2, 0, CANVAS - 1);
-      int py = constrain(((d[3] & 0x0F) << 8 | d[4]) / 2, 0, CANVAS - 1);
-#if SCREEN_ROTATION == 90
-      lx = py; ly = CANVAS - 1 - px;
-#elif SCREEN_ROTATION == 180
-      lx = CANVAS - 1 - px; ly = CANVAS - 1 - py;
-#elif SCREEN_ROTATION == 270
-      lx = CANVAS - 1 - py; ly = px;
-#else
-      lx = px; ly = py;
-#endif
+      lx = constrain((d[1] & 0x0F) << 8 | d[2], 0, CANVAS * 2 - 1);
+      ly = constrain((d[3] & 0x0F) << 8 | d[4], 0, CANVAS * 2 - 1);
     }
   }
   x = lx; y = ly;

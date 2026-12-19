@@ -3,12 +3,15 @@
 #include <Preferences.h>
 #include <esp_heap_caps.h>
 #include "app/app.h"
+#include "app/balance.h"
 #include "app/shake.h"
 #include "board/display.h"
+#include "board/phone.h"
 #include "board/sensors.h"
 
 static App app;
 static ShakeDetector shake;
+static Balance balance;
 static Preferences saved;              // small storage that survives power-off
 
 static void stop(const char* why) {
@@ -36,21 +39,37 @@ void setup() {
             (uint8_t*)memory(MapView::bytesNeeded(), false), millis());
   saved.begin("tracker");
   app.settings.background = saved.getBool("background", true);
+  app.settings.balance = saved.getBool("balance", false);
+  app.settings.fahrenheit = saved.getBool("fahrenheit", false);
   app.frame({false, 0, 0, false}, millis());
   displayShow(app.view.px);
   displayBrightness(BRIGHTNESS);
+  phoneBegin(app.settings);
 }
 
 void loop() {
   uint32_t now = millis();
-  Input in = {};
-  in.down = touchRead(in.x, in.y);
-  float ax, ay, az;
-  if (accelRead(ax, ay, az)) in.shake = shake.feed(ax, ay, az, now);
+  Settings before = app.settings;
+  phoneSync(app);                      // weather in, settings both ways
 
-  bool before = app.settings.background;
+  float ax, ay, az;
+  Input in = {};
+  if (accelRead(ax, ay, az)) {
+    in.shake = shake.feed(ax, ay, az, now);
+    balance.feed(ax, ay, az);
+  }
+  displayTurn(app.settings.balance ? balance.angle - SCREEN_ROTATION : 0);
+
+  int px, py;
+  in.down = touchRead(px, py);
+  displayToCanvas(px, py, in.x, in.y); // undo any turn, so taps land where you see things
+
   app.frame(in, now);
-  if (app.settings.background != before) saved.putBool("background", app.settings.background);
+  if (app.settings != before) {
+    saved.putBool("background", app.settings.background);
+    saved.putBool("balance", app.settings.balance);
+    saved.putBool("fahrenheit", app.settings.fahrenheit);
+  }
   displayShow(app.view.px);
 
   static uint32_t frames = 0, since = 0;
