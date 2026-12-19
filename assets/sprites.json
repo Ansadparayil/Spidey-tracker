@@ -1,0 +1,5 @@
+{
+  "pop":   { "fps": 12, "loop_from": 12, "max_size": 140 },
+  "dizzy": { "fps": 12, "loop_from": 0,  "max_size": 140 },
+  "badge": { "fps": 1,  "loop_from": 0,  "max_size": 15 }
+}

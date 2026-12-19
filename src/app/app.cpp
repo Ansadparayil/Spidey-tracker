@@ -1,0 +1,287 @@
+#include "app.h"
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <algorithm>
+#include "../generated/sprites.h"
+
+static const int MID = CANVAS / 2;
+static const int RADAR_X = 170, RADAR_Y = 174, RADAR_R = 23;
+
+static uint16_t ageColour(uint32_t age) {
+  return age < FRESH_MS ? col::amber : age < RECENT_MS ? col::teal : col::grey;
+}
+
+void App::begin(uint16_t* canvas, uint16_t* spareMem, uint8_t* mapMemory, uint32_t ms) {
+  view.px = canvas;
+  spare.px = spareMem;
+  now = last = ms;
+  map.begin(mapMemory);
+  // Start with a few sightings of different ages so the map is not empty.
+  static const uint32_t ages[] = {5000, 60000, 130000, 70000, 200000};
+  for (int i = 0; i < 5; i++) {
+    int s = i * 5 % city.nSpots;
+    seen[s] = {true, ms - ages[i]};
+  }
+  nextNew = ms + NEW_SIGHTING_MS / 2;
+}
+
+void App::frame(const Input& in, uint32_t ms) {
+  float frames = std::min<uint32_t>(ms - last, 100) / 16.7f;   // 1.0 at 60 fps
+  last = now = ms;
+
+  if ((int32_t)(ms - nextNew) >= 0) { addSighting(); nextNew = ms + NEW_SIGHTING_MS; }
+  if (in.shake) {
+    if (mode == DIZZY) { if (!closeAt) sceneAt = std::max(sceneAt, ms - 1000); }   // keep him spinning
+    else open(DIZZY, MID, MID);
+  }
+  touch(in, frames);
+  map.step(frames);
+
+  if (mode == MAP) { drawMap(view); return; }
+
+  uint32_t t = ms - sceneAt;
+  if (!closeAt && t > (mode == POP ? POP_MS : DIZZY_MS)) closeAt = ms;
+  float k = std::min(1.0f, t / (float)IRIS_MS);
+  if (closeAt) k = 1 - (ms - closeAt) / (float)IRIS_MS;
+  if (closeAt && k <= 0) { mode = MAP; closeAt = 0; drawMap(view); return; }
+
+  if (mode == POP) drawPop(view, t); else drawDizzy(view, t);
+  if (k < 1) {                              // circle wipe: map outside, scene inside
+    drawMap(spare);
+    float r = k * k * 235;
+    for (int y = 0; y < CANVAS; y++) {
+      float d = r * r - (y - irisY) * (y - irisY);
+      int half = d > 0 ? (int)sqrtf(d) : -1;
+      int a = std::min(std::max(irisX - half, 0), CANVAS), b = std::max(std::min(irisX + half + 1, CANVAS), 0);
+      if (half < 0) a = b = CANVAS;
+      memcpy(view.px + y * CANVAS, spare.px + y * CANVAS, a * 2);
+      memcpy(view.px + y * CANVAS + b, spare.px + y * CANVAS + b, (CANVAS - b) * 2);
+    }
+    if (r > 2) view.ring(irisX, irisY, (int)r, col::glow);
+  }
+}
+
+// ---- Touch ---------------------------------------------------------------
+void App::touch(const Input& in, float frames) {
+  if (in.down && !down) {
+    startX = lastX = in.x; startY = lastY = in.y;
+    downAt = now; moved = false; vx = vy = 0;
+    if (mode == MAP) map.grab();
+  } else if (in.down) {
+    int dx = in.x - lastX, dy = in.y - lastY;
+    if (!moved && abs(in.x - startX) + abs(in.y - startY) > TAP_SLOP) moved = true;
+    if (moved && mode == MAP) {
+      map.drag(dx, dy);
+      float f = std::max(frames, 0.2f);
+      vx = vx * 0.6f + dx / f * 0.4f;
+      vy = vy * 0.6f + dy / f * 0.4f;
+    }
+    if (moved) { lastX = in.x; lastY = in.y; }
+  } else if (down) {
+    map.release(moved ? vx : 0, moved ? vy : 0);
+    if (!moved && now - downAt < TAP_TIME_MS) tap(startX, startY);
+  }
+  down = in.down;
+}
+
+void App::tap(int x, int y) {
+  if (mode != MAP) {
+    if (!closeAt && now - sceneAt > IRIS_MS) closeAt = now;
+    return;
+  }
+  bool onAlert = alertSpot >= 0 && now - alertAt < ALERT_MS && y > 36 && y < 72 && abs(x - MID) < 70;
+  if (onAlert) { map.centreOn(city.spots[alertSpot].x, city.spots[alertSpot].y); alertSpot = -1; return; }
+
+  int dx = x - RADAR_X, dy = y - RADAR_Y;
+  if (dx * dx + dy * dy <= RADAR_R * RADAR_R) {
+    int s = newest();
+    if (s >= 0) map.centreOn(city.spots[s].x, city.spots[s].y);
+    return;
+  }
+  int best = -1, bestD = BADGE_HIT * BADGE_HIT + 1;
+  for (int i = 0; i < city.nSpots; i++) {
+    if (!seen[i].on) continue;
+    int ex = city.spots[i].x - (int)lroundf(map.x) - x, ey = city.spots[i].y - (int)lroundf(map.y) - y;
+    if (ex * ex + ey * ey < bestD) { bestD = ex * ex + ey * ey; best = i; }
+  }
+  if (best >= 0) { spot = best; open(POP, x, y); }
+}
+
+void App::open(Mode m, int x, int y) {
+  mode = m; sceneAt = now; closeAt = 0; irisX = x; irisY = y;
+}
+
+// ---- Sightings -----------------------------------------------------------
+int App::newest() const {
+  int best = -1;
+  for (int i = 0; i < city.nSpots; i++)
+    if (seen[i].on && (best < 0 || now - seen[i].born < now - seen[best].born)) best = i;
+  return best;
+}
+
+void App::addSighting() {
+  int on = 0, oldest = -1;
+  for (int i = 0; i < city.nSpots; i++)
+    if (seen[i].on) { on++; if (oldest < 0 || now - seen[i].born > now - seen[oldest].born) oldest = i; }
+  if (on >= city.nSpots * 2 / 3) seen[oldest].on = false;   // keep some places free
+  int s = rand() % city.nSpots;
+  while (seen[s].on) s = (s + 1) % city.nSpots;
+  seen[s] = {true, now};
+  alertSpot = s; alertAt = now;
+}
+
+// ---- Drawing: the map screen ---------------------------------------------
+void App::drawMap(Canvas& c) {
+  map.draw(c);
+  int ox = (int)lroundf(map.x), oy = (int)lroundf(map.y), fresh = newest();
+  for (int pass = 0; pass < 2; pass++)               // newest badge goes on top
+    for (int i = 0; i < city.nSpots; i++) {
+      if (!seen[i].on || (i == fresh) != (pass == 1)) continue;
+      int x = city.spots[i].x - ox, y = city.spots[i].y - oy;
+      if (x < -40 || y < -40 || x > CANVAS + 40 || y > CANVAS + 40) continue;
+      uint32_t age = now - seen[i].born;
+      uint16_t face = ageColour(age);
+      if (age < FRESH_MS) {                          // pulse: two widening rings
+        for (int k = 0; k < 2; k++) c.ring(x, y, 11 + (now / 40 + k * 10) % 20, face);
+      }
+      int pop = age < 300 ? (int)(300 - age) / 40 : 0;
+      c.disc(x, y, 11 + pop, col::ink);
+      c.disc(x, y, 10 + pop, col::cream);
+      c.disc(x, y + 1, 9 + pop, face);
+      c.sprite(SPRITE_BADGE, 0, x, y);
+    }
+  drawHud(c);
+}
+
+void App::drawHud(Canvas& c) {
+  // Arrow on the rim that points to the newest sighting when it is off screen.
+  int s = newest();
+  if (s >= 0) {
+    float dx = city.spots[s].x - map.x - MID, dy = city.spots[s].y - map.y - MID, d = sqrtf(dx * dx + dy * dy);
+    if (d > 108) {
+      dx /= d; dy /= d;
+      int bob = (now / 250) % 2;
+      for (int edge = 1; edge >= 0; edge--)            // dark outline first, then the arrow
+        for (float k = 0; k <= 10; k += 0.5f)
+          for (float w = -k * 0.7f; w <= k * 0.7f; w += 0.5f) {
+            int x = MID + (int)lroundf(dx * (104 + bob - k) - dy * w);
+            int y = MID + (int)lroundf(dy * (104 + bob - k) + dx * w);
+            c.rect(x - edge, y - edge, 1 + 2 * edge, 1 + 2 * edge, edge ? col::ink : col::glow);
+          }
+    }
+  }
+
+  // Bezel: everything outside radius 112, with a thin amber line and ticks.
+  for (int y = 0; y < CANVAS; y++) {
+    int d = 112 * 112 - (y - MID) * (y - MID), half = d > 0 ? (int)sqrtf(d) : 0;
+    c.hline(0, MID - half - 1, y, col::plum);
+    c.hline(MID + half + 1, CANVAS - 1, y, col::plum);
+  }
+  c.ring(MID, MID, 112, col::amber);
+  for (int k = 0; k < 60; k++) {
+    float a = k * (float)M_PI / 30, ca = cosf(a), sa = sinf(a);
+    int len = k % 5 ? 2 : 5;
+    c.line(MID + (int)(ca * 111), MID + (int)(sa * 111), MID + (int)(ca * (111 - len)), MID + (int)(sa * (111 - len)), col::amber);
+  }
+
+  // Name plate
+  // It grows to fit the name. Long names sit lower, where the round screen is wider.
+  int nameW = (int)strlen(HERO_NAME) * 6, plateW = std::max(80, nameW + 24), plateY = plateW > 84 ? 18 : 12;
+  c.panel(MID - plateW / 2, plateY, plateW, 17, col::plum, col::amber);
+  c.text(MID - 4, plateY + 5, HERO_NAME, col::cream);
+  c.disc(MID + plateW / 2 - 9, plateY + 8, 2, (now / 500) % 2 ? col::glow : col::rust);
+
+  // Radar: the whole city, with the part you are looking at boxed
+  c.disc(RADAR_X, RADAR_Y, RADAR_R + 2, col::amber);
+  c.disc(RADAR_X, RADAR_Y, RADAR_R, col::ink);
+  c.ring(RADAR_X, RADAR_Y, RADAR_R / 2, col::plum);
+  c.line(RADAR_X - RADAR_R, RADAR_Y, RADAR_X + RADAR_R, RADAR_Y, col::plum);
+  c.line(RADAR_X, RADAR_Y - RADAR_R, RADAR_X, RADAR_Y + RADAR_R, col::plum);
+  float a = now / 500.0f;
+  c.line(RADAR_X, RADAR_Y, RADAR_X + (int)(cosf(a) * RADAR_R), RADAR_Y + (int)(sinf(a) * RADAR_R), col::teal);
+  float k = RADAR_R * 1.35f / city.w;
+  int bx = RADAR_X + (int)((map.x - city.w / 2) * k), by = RADAR_Y + (int)((map.y - city.h / 2) * k), bw = (int)(CANVAS * k);
+  c.line(bx, by, bx + bw, by, col::grey); c.line(bx, by + bw, bx + bw, by + bw, col::grey);
+  c.line(bx, by, bx, by + bw, col::grey); c.line(bx + bw, by, bx + bw, by + bw, col::grey);
+  for (int i = 0; i < city.nSpots; i++)
+    if (seen[i].on)
+      c.rect(RADAR_X + (int)((city.spots[i].x - city.w / 2) * k), RADAR_Y + (int)((city.spots[i].y - city.h / 2) * k),
+             2, 2, ageColour(now - seen[i].born));
+
+  // Alert card: drops in, waits, lifts away
+  uint32_t t = now - alertAt;
+  if (alertSpot >= 0 && t < ALERT_MS) {
+    float in = std::min(1.0f, std::min(t, ALERT_MS - t) / 220.0f);
+    int y = 38 - (int)((1 - in) * 34);
+    const char* name = city.spots[alertSpot].name;
+    int w = std::max(92, (int)strlen(name) * 6 + 18);
+    c.panel(MID - w / 2, y, w, 32, col::amber, col::ink);
+    c.text(MID, y + 6, "NEW SIGHTING", col::rust);
+    c.text(MID, y + 18, name, col::ink);
+  }
+}
+
+// ---- Drawing: the two scenes ----------------------------------------------
+static void caption(Canvas& c, const char* a, const char* b) {
+  int w = std::max((int)strlen(a), (int)strlen(b)) * 6 + 16;
+  c.panel(MID - w / 2, 172, w, 32, col::plum, col::amber);
+  c.text(MID, 178, a, col::glow);
+  c.text(MID, 190, b, col::cream);
+}
+
+void App::drawPop(Canvas& c, uint32_t t) {
+  c.fill(col::night);
+  int r = 74 + (int)(3 * sinf(t / 300.0f));               // lantern-lit moon
+  c.disc(MID, 92, r + 14, rgb(40, 28, 60));
+  c.disc(MID, 92, r + 6, rgb(84, 50, 78));
+  c.disc(MID, 92, r, rgb(226, 148, 74));
+  c.disc(MID, 92, r - 8, rgb(244, 180, 92));
+  for (int i = 0; i < 22; i++) {                          // stars
+    int x = (i * 97 + 31) % CANVAS, y = (i * 53 + 11) % 130;
+    int dx = x - MID, dy = y - 92;
+    if (dx * dx + dy * dy > 92 * 92) c.dot(x, y, (t / 300 + i) % 5 ? col::cream : col::violet);
+  }
+  static const uint8_t roofs[] = {34, 52, 28, 60, 44, 26, 30, 24, 32, 48, 66, 38, 56, 30, 46};
+  for (int i = 0; i < 15; i++) {                          // skyline with lit windows
+    int x = i * 16 - 3, top = 196 - roofs[i];
+    c.rect(x, top, 16, CANVAS - top, i % 2 ? col::ink : rgb(34, 22, 48));
+    for (int wy = top + 5; wy < 190; wy += 8)
+      for (int wx = x + 3; wx < x + 13; wx += 5)
+        if ((wx * 7 + wy * 3 + i) % 4 == 0) c.rect(wx, wy, 2, 3, col::amber);
+  }
+  c.sprite(SPRITE_POP, SPRITE_POP.frameAt(t), MID, 98);
+  if (t > 700) {
+    char line[40];
+    unsigned min = (now - seen[spot].born) / 60000;
+    if ((t / 2000) % 2 == 0) snprintf(line, sizeof line, "%s", city.spots[spot].name);
+    else if (min) snprintf(line, sizeof line, "%u MIN AGO", min);
+    else snprintf(line, sizeof line, "JUST NOW!");
+    caption(c, POP_TITLE, line);
+  }
+}
+
+void App::drawDizzy(Canvas& c, uint32_t t) {
+  float a = t / 260.0f;
+  for (int k = 0; k < 9; k++) {                           // off-centre rings look like a whirlpool
+    int r = 170 - k * 19;
+    float b = a + k * 0.55f, off = k * 2.2f;
+    c.disc(MID + (int)(cosf(b) * off), MID - 8 + (int)(sinf(b) * off), r, k % 2 ? rgb(38, 96, 100) : rgb(26, 60, 78));
+  }
+  // Sparks circle his head: the far half is drawn behind him, the near half in front.
+  auto sparks = [&](bool front) {
+    for (int i = 0; i < 6; i++) {
+      float b = a * 1.3f + i * (float)M_PI / 3;
+      if ((sinf(b) > 0) != front) continue;
+      int x = MID + (int)(cosf(b) * 52), y = 46 + (int)(sinf(b) * 13), r = front ? 4 : 2;
+      uint16_t k = i % 2 ? col::glow : col::cream;
+      c.line(x - r, y, x + r, y, k); c.line(x, y - r, x, y + r, k);
+      c.rect(x - 1, y - 1, 3, 3, k);
+    }
+  };
+  sparks(false);
+  c.sprite(SPRITE_DIZZY, SPRITE_DIZZY.frameAt(t), MID, 98, 4, t / 180.0f);
+  sparks(true);
+  caption(c, DIZZY_TITLE, DIZZY_LINE);
+}
