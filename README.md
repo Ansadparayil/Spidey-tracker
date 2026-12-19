@@ -4,8 +4,8 @@ A pocket hero tracker for the **Waveshare ESP32-S3-Touch-AMOLED-1.43**, inspired
 the tracker screens in `reference/`. Scroll a night map of midtown Manhattan, tap a
 badge to see the hero swoop in, and shake the board to make him dizzy.
 
-The built-in hero is **Spidey tracker**, an original moth character drawn for this project.
-You can swap in your own artwork: see [assets/custom](assets/custom/README.md).
+The characters and badges come from the artwork in `assets/heros/` and `assets/logo/`. To try other
+artwork, see [assets/custom](assets/custom/README.md).
 
 ![Simulator pictures: map, alert, tapped badge, dizzy](docs/screens.png)
 
@@ -16,9 +16,9 @@ You can swap in your own artwork: see [assets/custom](assets/custom/README.md).
 | Tap again, or wait | Closes it |
 | Tap the alert card | Jumps to the new sighting |
 | Tap the radar | Jumps to the newest sighting |
-| Shake | Dizzy hero |
+| Shake | A dizzy character picked at random, then a visitor pops in over the map (tap her to send her away) |
 
-Badges are amber when fresh, then teal, then grey. A yellow arrow on the rim points to
+Badges are red when fresh, then green, then grey. A yellow arrow on the rim points to
 the newest sighting when it is off screen. Sightings are made up by the device: there is no live data.
 
 ## Quick start
@@ -40,7 +40,7 @@ New to this? [docs/BUILD_GUIDE.md](docs/BUILD_GUIDE.md) goes step by step and ex
 ## How the files connect
 
 ```
-  assets/hero or assets/custom            src/app/city_midtown.h
+  assets/heros, logo or custom            src/app/city_midtown.h
         (pictures)                            (map data)
              |                                    |
    tools/make_sprites.py                  src/app/map_view.cpp
@@ -77,7 +77,7 @@ picture. That is why the same code runs on both the board and your Mac.
 | Scene backgrounds and captions | `drawPop` and `drawDizzy` in `src/app/app.cpp` | upload |
 | What a tap does | `App::tap` in `src/app/app.cpp` | upload |
 | The hero, using your own art | files in `assets/custom/` | `python3 tools/make_sprites.py`, upload |
-| The built-in hero's look or poses | `tools/draw_hero.py` | run it, then `make_sprites.py`, upload |
+| Which sheet, poses or logo is used | `assets/sprites.json` | `python3 tools/make_sprites.py`, upload |
 | Animation speed and loop point | `assets/sprites.json` | `make_sprites.py`, upload |
 | How shaking is recognised | `src/app/shake.h` | upload |
 
@@ -89,6 +89,28 @@ Before uploading, check that nothing broke:
 ```bash
 ./sim/run.sh --check
 ```
+
+## Sprite sheets
+
+The tap and shake characters are cut from the sheets in `assets/heros/` by `assets/sprites.json`:
+
+```
+"dizzy_iron": { "sheet": "heros/Iron-Spider Character Set.png", "cell": 48, "scale": 3,
+                "frames": [[3,0],[4,0],[5,0],[4,0]], "fps": 7, "loop_from": 0 }
+```
+
+`frames` lists `[column, row]` on the sheet, counting from 0. To add a character to the shake:
+
+1. Copy an entry in `assets/sprites.json` and give it a new name, such as `dizzy_extra`.
+2. Run `python3 tools/make_sprites.py`.
+3. Add `&SPRITE_DIZZY_EXTRA` to `DIZZY_CAST` at the top of `src/app/app.cpp`.
+
+`PEEK_CHANCE` in `src/config.h` sets how often the visitor pops in after a shake (0 = never, 100 = always).
+
+### Sprite credits
+
+Kadokawa, GalacticGod, BB Entertainment, Mysterious Things, Jack Saintsworth, CallMeKerrigan,
+Speculum Alloy, KerriganSaila, GreenZero, Whtdragon, Hiddenone, Random.
 
 ## Adding London later
 

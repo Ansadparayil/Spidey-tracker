@@ -11,7 +11,7 @@ constexpr uint16_t rgb(int r, int g, int b) {
 namespace col {
 constexpr uint16_t ink = rgb(24, 14, 34), plum = rgb(60, 30, 78), violet = rgb(122, 72, 140),
                    cream = rgb(246, 230, 200), amber = rgb(246, 168, 60), glow = rgb(255, 216, 96),
-                   teal = rgb(60, 180, 166), grey = rgb(132, 134, 146), rust = rgb(150, 78, 44),
+                   teal = rgb(60, 180, 166), red = rgb(226, 52, 44), green = rgb(50, 206, 150), grey = rgb(132, 134, 146), rust = rgb(150, 78, 44),
                    night = rgb(14, 16, 34);
 }
 

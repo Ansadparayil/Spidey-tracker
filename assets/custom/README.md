@@ -1,18 +1,15 @@
-# Put your own artwork here
+# Try other artwork here
 
-Anything in this folder is used instead of the built-in hero. Name the files:
+A file in this folder replaces the artwork of the same name in `assets/sprites.json`:
 
-| File | What it is | Size it is shrunk to |
+| Name | What it is | Good size |
 |---|---|---|
-| `pop.gif` (or `.png`, `.webp`) | plays when you tap a badge | 140 px |
-| `dizzy.gif` | plays when you shake | 140 px |
-| `badge.png` | the symbol on the map markers | 15 px |
+| `pop_drop` | sliding in after you tap a badge | 144 px |
+| `pop` | standing after he lands | 144 px |
+| `dizzy_unmasked`, `dizzy_iron` | the shake characters | 144 px |
+| `peek` | the visitor after a shake | 160 px |
+| `badge_fresh`, `badge_recent`, `badge_old` | map badges by age | 25 px |
 
-A numbered set works too: `pop_00.png`, `pop_01.png` and so on.
-
-Use a **transparent background**, or you will see a rectangle behind the artwork.
-Then run `python3 tools/make_sprites.py` and upload again. To go back to the
-built-in hero, delete your files and run the same command.
-
-Speed and looping are in `assets/sprites.json`. Use artwork you made or have
-permission to use, especially if you share or sell the result.
+Use a `.gif`, `.png` or `.webp`, such as `pop.gif`, or a numbered set: `pop_00.png`, `pop_01.png`...
+Keep the background transparent. Then run `python3 tools/make_sprites.py` and upload.
+Delete your files and run it again to go back.

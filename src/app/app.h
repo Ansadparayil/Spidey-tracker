@@ -16,6 +16,8 @@ class App {
   Canvas view{nullptr};
   MapView map;
   Mode mode = MAP;
+  int dizzyCast() const { return dizzyWho; }
+  bool peeking() const { return peekOn; }
 
   static const int MAX_SPOTS = 32;
   struct Sighting { bool on; uint32_t born; } seen[MAX_SPOTS] = {};
@@ -31,6 +33,9 @@ class App {
   // scene
   uint32_t sceneAt = 0, closeAt = 0;
   int irisX = 0, irisY = 0, spot = 0;
+  int dizzyWho = 0;                      // picked at random for each shake
+  bool peekOn = false;                   // the visitor who pops in after a shake
+  uint32_t peekAt = 0;
   // alert
   uint32_t alertAt = 0;
   int alertSpot = -1;
@@ -42,6 +47,7 @@ class App {
   int newest() const;
   void drawMap(Canvas& c);
   void drawHud(Canvas& c);
+  void drawPeek(Canvas& c);
   void drawPop(Canvas& c, uint32_t t);
   void drawDizzy(Canvas& c, uint32_t t);
 };

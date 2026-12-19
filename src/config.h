@@ -25,13 +25,15 @@
 
 // ---- Sightings --------------------------------------------------------
 #define NEW_SIGHTING_MS 25000  // a new one appears this often
-#define FRESH_MS        40000  // amber until this old...
-#define RECENT_MS       100000 // ...then teal, then grey
+#define FRESH_MS        40000  // red until this old...
+#define RECENT_MS       100000 // ...then green, then grey
 #define ALERT_MS        4500   // how long the alert card stays
 
 // ---- Scenes -----------------------------------------------------------
 #define POP_MS          6500   // closes by itself after this (or tap to close)
-#define DIZZY_MS        4000
+#define DIZZY_MS        4500
+#define PEEK_CHANCE     100    // % of shakes after which someone pops in over the map
+#define PEEK_MS         3200   // how long she stays (tap her to send her away)
 #define IRIS_MS         380    // circle wipe open and close
 
 // ---- Shake ------------------------------------------------------------

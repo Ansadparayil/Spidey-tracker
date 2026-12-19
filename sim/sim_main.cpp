@@ -48,6 +48,7 @@ static int shots(std::string d) {
   run(350);                         save(d + "3_swoop.bmp");
   run(1300);                        save(d + "4_pop.bmp");
   restart(); run(16, {false, 0, 0, true}); run(1500); save(d + "5_dizzy.bmp");
+  restart(); run(16, {false, 0, 0, true}); run(DIZZY_MS + IRIS_MS + 900); save(d + "9_peek.bmp");
   restart(); run(NEW_SIGHTING_MS / 2 + 1000); save(d + "6_alert.bmp");
   restart(); for (int i = 0; i < 6; i++) swipe(60, 180, 180, 60); run(1500); save(d + "7_corner.bmp");
   restart(); for (int i = 0; i < 6; i++) swipe(180, 60, 60, 180); run(1500); save(d + "8_corner.bmp");
@@ -74,6 +75,15 @@ static int checks() {
   run(DIZZY_MS + 600);                     check("the dizzy scene ends", app->mode == App::MAP);
   restart(); run(100); press(bx, by); run(500); run(16, {false, 0, 0, true});
                                            check("a shake interrupts the pop-up", app->mode == App::DIZZY);
+
+  int cast[8] = {0}, visits = 0;
+  for (int i = 0; i < 300; i++) {
+    run(16, {false, 0, 0, true}); cast[app->dizzyCast()]++;
+    run(DIZZY_MS + 600); visits += app->peeking();
+    run(PEEK_MS);
+  }
+  check("shakes pick both characters", cast[0] > 90 && cast[1] > 90 && cast[0] + cast[1] == 300);
+  check("the visitor pops in after a shake, then leaves", visits >= 300 * PEEK_CHANCE / 100 - 60 && !app->peeking());
 
   auto shook = [](auto accel) {
     ShakeDetector d;

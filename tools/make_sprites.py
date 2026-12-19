@@ -1,7 +1,16 @@
 #!/usr/bin/env python3
 """Packs artwork into src/generated/sprites.h so it can live in the ESP32's flash.
 
-For each sprite (pop, dizzy, badge) it uses the first of these it finds:
+assets/sprites.json lists every sprite. An entry with a "sheet" is cut out of a
+sprite sheet: "cell" is the grid size in pixels, "frames" lists [column, row]
+pairs counted from 0, "scale" enlarges with hard pixel edges, and "rotate" tilts
+anticlockwise by that many degrees.
+
+An entry with an "image" uses that one picture, trimmed to its edges and shrunk
+to "max_size". "grey": true removes the colour.
+
+Files in assets/custom/ replace any entry. Entries with neither "sheet" nor
+"image" use the first of these that exists:
     assets/custom/<name>.gif | .png | .webp      one file, animated or still
     assets/custom/<name>_00.png, _01.png ...     a numbered sequence
     assets/hero/<name>_00.png ...                the built-in hero
@@ -17,7 +26,25 @@ from PIL import Image, ImageSequence
 
 ROOT = Path(__file__).resolve().parent.parent
 CUSTOM, HERO = ROOT / "assets" / "custom", ROOT / "assets" / "hero"
+CANVAS = 233
 OUT = ROOT / "src" / "generated" / "sprites.h"
+
+
+def custom_exists(name):
+    return any(CUSTOM.glob(f"{name}.*")) or any(CUSTOM.glob(f"{name}_[0-9]*.png"))
+
+
+def picture(c):
+    path = ROOT / "assets" / c["image"]
+    if not path.exists():
+        raise SystemExit(f"Picture not found: {path.relative_to(ROOT)}")
+    im = Image.open(path).convert("RGBA")
+    im = im.crop(im.getchannel("A").getbbox())
+    if c.get("grey"):
+        a = im.getchannel("A")
+        im = im.convert("L").convert("RGBA")
+        im.putalpha(a)
+    return [im], path
 
 
 def load(name):
@@ -33,11 +60,31 @@ def load(name):
     raise SystemExit(f"No artwork for '{name}'. Run tools/draw_hero.py first.")
 
 
+def cut(c):
+    """Cut frames out of a sprite sheet."""
+    path, n, k = ROOT / "assets" / c["sheet"], c["cell"], c.get("scale", 1)
+    if not path.exists():
+        raise SystemExit(f"Sprite sheet not found: {path.relative_to(ROOT)}")
+    sheet = Image.open(path).convert("RGBA")
+    frames = []
+    for col, row in c["frames"]:
+        if (col + 1) * n > sheet.width or (row + 1) * n > sheet.height:
+            raise SystemExit(f"[{col},{row}] is outside {path.name}")
+        cell = sheet.crop((col * n, row * n, (col + 1) * n, (row + 1) * n))
+        if c.get("rotate"):
+            # Tilt a much bigger copy, then shrink it, so the pixels stay tidy.
+            big = cell.resize((n * 16, n * 16), Image.NEAREST).rotate(c["rotate"], Image.NEAREST, expand=True)
+            frames.append(big.resize((round(big.width * k / 16), round(big.height * k / 16)), Image.BOX))
+        else:
+            frames.append(cell.resize((round(n * k), round(n * k)), Image.NEAREST))
+    return frames, path
+
+
 def shrink(frames, limit):
     w, h = frames[0].size
     k = min(1, limit / max(w, h))
     size = (max(1, round(w * k)), max(1, round(h * k)))
-    return [f if f.size == size else f.resize(size, Image.LANCZOS) for f in frames], size
+    return [f if f.size == size else f.resize(size, Image.BOX) for f in frames], size
 
 
 def index(frames):
@@ -81,21 +128,28 @@ def main():
             "#pragma once", '#include "../app/sprite.h"', ""]
     total = 0
     for name, c in cfg.items():
-        frames, source = load(name)
-        frames, (w, h) = shrink(frames, c["max_size"])
+        if custom_exists(name):
+            frames, source = load(name)
+        elif "sheet" in c:
+            frames, source = cut(c)
+        elif "image" in c:
+            frames, source = picture(c)
+        else:
+            frames, source = load(name)
+        frames, (w, h) = shrink(frames, c.get("max_size", CANVAS))
         data, pal = index(frames)
         blob, offsets = bytearray(), []
         for d in data:
             offsets.append(len(blob))
             blob += rle(d)
         total += len(blob)
-        loop = min(c["loop_from"], len(frames) - 1)
+        loop = min(c.get("loop_from", 0), len(frames) - 1)
         text += [f"static const uint16_t {name}_pal[] = {{\n  {c_array(pal)}}};",
                  f"static const uint32_t {name}_off[] = {{{c_array(offsets)}}};",
                  f"static const uint8_t {name}_rle[] = {{\n  {c_array(blob)}}};",
                  f"static const Sprite SPRITE_{name.upper()} = "
-                 f"{{{w}, {h}, {len(frames)}, {c['fps']}, {loop}, {name}_pal, {name}_off, {name}_rle}};", ""]
-        print(f"{name:6} {len(frames):3} frames {w}x{h}  {len(blob)/1024:6.1f} KB  from {source.relative_to(ROOT)}")
+                 f"{{{w}, {h}, {len(frames)}, {c.get('fps', 1)}, {loop}, {name}_pal, {name}_off, {name}_rle}};", ""]
+        print(f"{name:15} {len(frames):3} frames {w}x{h}  {len(blob)/1024:6.1f} KB  from {source.relative_to(ROOT)}")
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text("\n".join(text))
     print(f"wrote {OUT.relative_to(ROOT)} ({total/1024:.0f} KB of flash)")

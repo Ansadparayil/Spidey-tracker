@@ -7,10 +7,17 @@
 #include "../generated/sprites.h"
 
 static const int MID = CANVAS / 2;
+
+// A shake shows one of these at random. Add more to assets/sprites.json, then list them here.
+static const Sprite* const DIZZY_CAST[] = {&SPRITE_DIZZY_UNMASKED, &SPRITE_DIZZY_IRON};
+static const int DIZZY_COUNT = sizeof(DIZZY_CAST) / sizeof(DIZZY_CAST[0]);
 static const int RADAR_X = 170, RADAR_Y = 174, RADAR_R = 23;
 
+// Where the visitor rests (the middle of her picture), and how fast she slides.
+static const int PEEK_X = 204, PEEK_Y = 128, PEEK_SLIDE = 350;
+
 static uint16_t ageColour(uint32_t age) {
-  return age < FRESH_MS ? col::amber : age < RECENT_MS ? col::teal : col::grey;
+  return age < FRESH_MS ? col::red : age < RECENT_MS ? col::green : col::grey;
 }
 
 void App::begin(uint16_t* canvas, uint16_t* spareMem, uint8_t* mapMemory, uint32_t ms) {
@@ -39,13 +46,18 @@ void App::frame(const Input& in, uint32_t ms) {
   touch(in, frames);
   map.step(frames);
 
-  if (mode == MAP) { drawMap(view); return; }
+  if (mode == MAP) { drawMap(view); drawPeek(view); return; }
 
   uint32_t t = ms - sceneAt;
   if (!closeAt && t > (mode == POP ? POP_MS : DIZZY_MS)) closeAt = ms;
   float k = std::min(1.0f, t / (float)IRIS_MS);
   if (closeAt) k = 1 - (ms - closeAt) / (float)IRIS_MS;
-  if (closeAt && k <= 0) { mode = MAP; closeAt = 0; drawMap(view); return; }
+  if (closeAt && k <= 0) {
+    if (mode == DIZZY && rand() % 100 < PEEK_CHANCE) { peekOn = true; peekAt = ms; }
+    mode = MAP; closeAt = 0;
+    drawMap(view);
+    return;
+  }
 
   if (mode == POP) drawPop(view, t); else drawDizzy(view, t);
   if (k < 1) {                              // circle wipe: map outside, scene inside
@@ -91,6 +103,11 @@ void App::tap(int x, int y) {
     if (!closeAt && now - sceneAt > IRIS_MS) closeAt = now;
     return;
   }
+  int px = x - PEEK_X, py = y - PEEK_Y;                     // tap the visitor: she ducks out
+  if (peekOn && px * px + py * py < 50 * 50) {
+    if (now - peekAt < PEEK_MS - PEEK_SLIDE) peekAt = now - (PEEK_MS - PEEK_SLIDE);
+    return;
+  }
   bool onAlert = alertSpot >= 0 && now - alertAt < ALERT_MS && y > 36 && y < 72 && abs(x - MID) < 70;
   if (onAlert) { map.centreOn(city.spots[alertSpot].x, city.spots[alertSpot].y); alertSpot = -1; return; }
 
@@ -111,6 +128,8 @@ void App::tap(int x, int y) {
 
 void App::open(Mode m, int x, int y) {
   mode = m; sceneAt = now; closeAt = 0; irisX = x; irisY = y;
+  peekOn = false;
+  if (m == DIZZY) dizzyWho = rand() % DIZZY_COUNT;
 }
 
 // ---- Sightings -----------------------------------------------------------
@@ -144,13 +163,11 @@ void App::drawMap(Canvas& c) {
       uint32_t age = now - seen[i].born;
       uint16_t face = ageColour(age);
       if (age < FRESH_MS) {                          // pulse: two widening rings
-        for (int k = 0; k < 2; k++) c.ring(x, y, 11 + (now / 40 + k * 10) % 20, face);
+        for (int k = 0; k < 2; k++) c.ring(x, y, 13 + (now / 40 + k * 10) % 20, face);
       }
-      int pop = age < 300 ? (int)(300 - age) / 40 : 0;
-      c.disc(x, y, 11 + pop, col::ink);
-      c.disc(x, y, 10 + pop, col::cream);
-      c.disc(x, y + 1, 9 + pop, face);
-      c.sprite(SPRITE_BADGE, 0, x, y);
+      int drop = age < 300 ? (int)(300 - age) / 12 : 0;   // a new badge falls into place
+      const Sprite& badge = age < FRESH_MS ? SPRITE_BADGE_FRESH : age < RECENT_MS ? SPRITE_BADGE_RECENT : SPRITE_BADGE_OLD;
+      c.sprite(badge, 0, x, y - drop);
     }
   drawHud(c);
 }
@@ -223,6 +240,17 @@ void App::drawHud(Canvas& c) {
   }
 }
 
+// After a shake she pops in from the right, head first, and slides back out.
+void App::drawPeek(Canvas& c) {
+  if (!peekOn) return;
+  uint32_t t = now - peekAt;
+  if (t >= PEEK_MS) { peekOn = false; return; }
+  float in = std::min(1.0f, std::min<uint32_t>(t, PEEK_MS - t) / (float)PEEK_SLIDE);
+  in = 1 - (1 - in) * (1 - in);
+  float away = (1 - in) * 125 + (in == 1 ? 2 * sinf(t / 260.0f) : 0);     // slides along her tilt, then bobs
+  c.sprite(SPRITE_PEEK, SPRITE_PEEK.frameAt(t), PEEK_X + (int)(away * 0.82f), PEEK_Y + (int)(away * 0.57f));
+}
+
 // ---- Drawing: the two scenes ----------------------------------------------
 static void caption(Canvas& c, const char* a, const char* b) {
   int w = std::max((int)strlen(a), (int)strlen(b)) * 6 + 16;
@@ -251,8 +279,18 @@ void App::drawPop(Canvas& c, uint32_t t) {
       for (int wx = x + 3; wx < x + 13; wx += 5)
         if ((wx * 7 + wy * 3 + i) % 4 == 0) c.rect(wx, wy, 2, 3, col::amber);
   }
-  c.sprite(SPRITE_POP, SPRITE_POP.frameAt(t), MID, 98);
-  if (t > 700) {
+  // First he slides down a line, upside down. Then he flips the right way up with a small hop.
+  const uint32_t DROP = 1300;
+  if (t < DROP) {
+    float k = std::min(1.0f, t / 900.0f), ease = 1 - (1 - k) * (1 - k);
+    int y = -80 + (int)(ease * 178);
+    c.line(MID, 0, MID, y - 50, col::cream);
+    c.sprite(SPRITE_POP_DROP, SPRITE_POP_DROP.frameAt(t), MID, y);
+  } else {
+    float k = std::min(1.0f, (t - DROP) / 350.0f);
+    c.sprite(SPRITE_POP, SPRITE_POP.frameAt(t - DROP), MID, 98 - (int)(sinf(k * (float)M_PI) * 16));
+  }
+  if (t > DROP) {
     char line[40];
     unsigned min = (now - seen[spot].born) / 60000;
     if ((t / 2000) % 2 == 0) snprintf(line, sizeof line, "%s", city.spots[spot].name);
@@ -280,8 +318,9 @@ void App::drawDizzy(Canvas& c, uint32_t t) {
       c.rect(x - 1, y - 1, 3, 3, k);
     }
   };
+  const Sprite& who = *DIZZY_CAST[dizzyWho];
   sparks(false);
-  c.sprite(SPRITE_DIZZY, SPRITE_DIZZY.frameAt(t), MID, 98, 4, t / 180.0f);
+  c.sprite(who, who.frameAt(t), MID, 98, 4, t / 180.0f);
   sparks(true);
   caption(c, DIZZY_TITLE, DIZZY_LINE);
 }
