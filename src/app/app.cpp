@@ -16,6 +16,19 @@ static const int RADAR_X = 170, RADAR_Y = 174, RADAR_R = 23;
 // Where the visitor rests (the middle of her picture), and how fast she slides.
 static const int PEEK_X = 204, PEEK_Y = 128, PEEK_SLIDE = 350;
 
+// The name plate at the top. It grows to fit the name. Long names sit lower,
+// where the round screen is wider. Tapping it opens the menu.
+static const int PLATE_W = std::max<int>(80, (sizeof(HERO_NAME) - 1) * 6 + 24);
+static const int PLATE_Y = PLATE_W > 84 ? 18 : 12, PLATE_H = 17;
+
+// The drop-down menu. To add a switch: add it to struct Settings in app.h, then add a line here.
+struct MenuItem { const char* label; bool Settings::*value; };
+static const MenuItem MENU[] = {
+  {"BACKGROUND", &Settings::background},
+};
+static const int MENU_ITEMS = sizeof(MENU) / sizeof(MENU[0]);
+static const int MENU_W = 124, MENU_Y = PLATE_Y + PLATE_H + 4, MENU_ROW = 26, MENU_H = MENU_ITEMS * MENU_ROW + 6;
+
 static uint16_t ageColour(uint32_t age) {
   return age < FRESH_MS ? col::red : age < RECENT_MS ? col::green : col::grey;
 }
@@ -46,21 +59,26 @@ void App::frame(const Input& in, uint32_t ms) {
   touch(in, frames);
   map.step(frames);
 
-  if (mode == MAP) { drawMap(view); drawPeek(view); return; }
+  if (mode == MAP) { drawMap(view); drawPeek(view); drawMenu(view); return; }
 
   uint32_t t = ms - sceneAt;
   if (!closeAt && t > (mode == POP ? POP_MS : DIZZY_MS)) closeAt = ms;
   float k = std::min(1.0f, t / (float)IRIS_MS);
   if (closeAt) k = 1 - (ms - closeAt) / (float)IRIS_MS;
   if (closeAt && k <= 0) {
-    if (mode == DIZZY && rand() % 100 < PEEK_CHANCE) { peekOn = true; peekAt = ms; }
+    if (mode == DIZZY && rand() % 100 < PEEK_CHANCE) {
+      peekOn = true; peekAt = ms;
+      visitor = VISITORS_COUNT < 2 || rand() % 100 < GWEN_CHANCE ? 0 : 1 + rand() % (VISITORS_COUNT - 1);
+    }
     mode = MAP; closeAt = 0;
     drawMap(view);
     return;
   }
 
+  bool overMap = mode == POP && !popBackground;      // no scene: he drops in over the live map
+  if (overMap) drawMap(view);
   if (mode == POP) drawPop(view, t); else drawDizzy(view, t);
-  if (k < 1) {                              // circle wipe: map outside, scene inside
+  if (k < 1 && !overMap) {                  // circle wipe: map outside, scene inside
     drawMap(spare);
     float r = k * k * 235;
     for (int y = 0; y < CANVAS; y++) {
@@ -103,6 +121,7 @@ void App::tap(int x, int y) {
     if (!closeAt && now - sceneAt > IRIS_MS) closeAt = now;
     return;
   }
+  if (tapMenu(x, y)) return;
   int px = x - PEEK_X, py = y - PEEK_Y;                     // tap the visitor: she ducks out
   if (peekOn && px * px + py * py < 50 * 50) {
     if (now - peekAt < PEEK_MS - PEEK_SLIDE) peekAt = now - (PEEK_MS - PEEK_SLIDE);
@@ -126,9 +145,24 @@ void App::tap(int x, int y) {
   if (best >= 0) { spot = best; open(POP, x, y); }
 }
 
+// Returns true if the tap belonged to the menu.
+bool App::tapMenu(int x, int y) {
+  bool onPlate = abs(x - MID) <= PLATE_W / 2 + 4 && y <= PLATE_Y + PLATE_H + 3;
+  if (onPlate) { menuOn = !menuOn; menuAt = now; return true; }
+  if (!menuOn) return false;
+  int row = (y - MENU_Y - 3) / MENU_ROW;
+  bool inside = abs(x - MID) <= MENU_W / 2 && y >= MENU_Y && y < MENU_Y + MENU_H;
+  if (inside) {
+    bool& value = settings.*MENU[std::min(row, MENU_ITEMS - 1)].value;
+    value = !value;
+  } else menuOn = false;                                    // tap anywhere else to close it
+  return true;
+}
+
 void App::open(Mode m, int x, int y) {
   mode = m; sceneAt = now; closeAt = 0; irisX = x; irisY = y;
-  peekOn = false;
+  peekOn = menuOn = false;
+  popBackground = settings.background;
   if (m == DIZZY) dizzyWho = rand() % DIZZY_COUNT;
 }
 
@@ -203,12 +237,11 @@ void App::drawHud(Canvas& c) {
     c.line(MID + (int)(ca * 111), MID + (int)(sa * 111), MID + (int)(ca * (111 - len)), MID + (int)(sa * (111 - len)), col::amber);
   }
 
-  // Name plate
-  // It grows to fit the name. Long names sit lower, where the round screen is wider.
-  int nameW = (int)strlen(HERO_NAME) * 6, plateW = std::max(80, nameW + 24), plateY = plateW > 84 ? 18 : 12;
-  c.panel(MID - plateW / 2, plateY, plateW, 17, col::plum, col::amber);
-  c.text(MID - 4, plateY + 5, HERO_NAME, col::cream);
-  c.disc(MID + plateW / 2 - 9, plateY + 8, 2, (now / 500) % 2 ? col::glow : col::rust);
+  // Name plate, with a little arrow underneath to show that it pulls down
+  for (int i = 0; i < 4; i++) c.hline(MID - 5 + i, MID + 5 - i, PLATE_Y + PLATE_H + i, col::amber);
+  c.panel(MID - PLATE_W / 2, PLATE_Y, PLATE_W, PLATE_H, col::plum, col::amber);
+  c.text(MID - 4, PLATE_Y + 5, HERO_NAME, col::cream);
+  c.disc(MID + PLATE_W / 2 - 9, PLATE_Y + 8, 2, (now / 500) % 2 ? col::glow : col::rust);
 
   // Radar: the whole city, with the part you are looking at boxed
   c.disc(RADAR_X, RADAR_Y, RADAR_R + 2, col::amber);
@@ -240,15 +273,33 @@ void App::drawHud(Canvas& c) {
   }
 }
 
-// After a shake she pops in from the right, head first, and slides back out.
+void App::drawMenu(Canvas& c) {
+  float k = std::min(1.0f, (now - menuAt) / 160.0f);
+  if (!menuOn) k = 1 - k;
+  if (k <= 0 || (!menuOn && !menuAt)) return;
+  c.panel(MID - MENU_W / 2, MENU_Y, MENU_W, std::max(8, (int)(MENU_H * k)), col::plum, col::amber);
+  if (k < 1) return;                                        // words appear once it is fully open
+  for (int i = 0; i < MENU_ITEMS; i++) {
+    int y = MENU_Y + 3 + i * MENU_ROW + MENU_ROW / 2;
+    bool on = settings.*MENU[i].value;
+    c.text(MID - 24, y - 3, MENU[i].label, col::cream);
+    int sx = MID + 36;                                      // the switch
+    c.panel(sx - 17, y - 8, 34, 16, on ? rgb(30, 110, 80) : col::ink, on ? col::green : col::grey);
+    c.disc(on ? sx + 9 : sx - 9, y - 1, 4, on ? col::cream : col::grey);
+    c.text(on ? sx - 5 : sx + 4, y - 3, on ? "ON" : "OFF", on ? col::cream : col::grey);
+  }
+}
+
+// After a shake a visitor pops in from the right, head first, and slides back out.
 void App::drawPeek(Canvas& c) {
   if (!peekOn) return;
   uint32_t t = now - peekAt;
   if (t >= PEEK_MS) { peekOn = false; return; }
   float in = std::min(1.0f, std::min<uint32_t>(t, PEEK_MS - t) / (float)PEEK_SLIDE);
   in = 1 - (1 - in) * (1 - in);
-  float away = (1 - in) * 125 + (in == 1 ? 2 * sinf(t / 260.0f) : 0);     // slides along her tilt, then bobs
-  c.sprite(SPRITE_PEEK, SPRITE_PEEK.frameAt(t), PEEK_X + (int)(away * 0.82f), PEEK_Y + (int)(away * 0.57f));
+  const Sprite& who = *VISITORS[visitor];
+  float away = (1 - in) * 125 + (in == 1 ? 2 * sinf(t / 260.0f) : 0);     // slides along the tilt, then bobs
+  c.sprite(who, who.frameAt(t), PEEK_X + (int)(away * 0.82f), PEEK_Y + (int)(away * 0.57f));
 }
 
 // ---- Drawing: the two scenes ----------------------------------------------
@@ -259,7 +310,7 @@ static void caption(Canvas& c, const char* a, const char* b) {
   c.text(MID, 190, b, col::cream);
 }
 
-void App::drawPop(Canvas& c, uint32_t t) {
+static void drawNightCity(Canvas& c, uint32_t t) {
   c.fill(col::night);
   int r = 74 + (int)(3 * sinf(t / 300.0f));               // lantern-lit moon
   c.disc(MID, 92, r + 14, rgb(40, 28, 60));
@@ -279,18 +330,25 @@ void App::drawPop(Canvas& c, uint32_t t) {
       for (int wx = x + 3; wx < x + 13; wx += 5)
         if ((wx * 7 + wy * 3 + i) % 4 == 0) c.rect(wx, wy, 2, 3, col::amber);
   }
+}
+
+void App::drawPop(Canvas& c, uint32_t t) {
+  if (popBackground) drawNightCity(c, t);
+  // Without a background there is no circle wipe, so he is pulled back up instead.
+  int lift = !popBackground && closeAt ? (int)(std::min(1.0f, (now - closeAt) / (float)IRIS_MS) * 190) : 0;
   // First he slides down a line, upside down. Then he flips the right way up with a small hop.
   const uint32_t DROP = 1300;
   if (t < DROP) {
     float k = std::min(1.0f, t / 900.0f), ease = 1 - (1 - k) * (1 - k);
-    int y = -80 + (int)(ease * 178);
+    int y = -80 + (int)(ease * 178) - lift;
     c.line(MID, 0, MID, y - 50, col::cream);
     c.sprite(SPRITE_POP_DROP, SPRITE_POP_DROP.frameAt(t), MID, y);
   } else {
     float k = std::min(1.0f, (t - DROP) / 350.0f);
-    c.sprite(SPRITE_POP, SPRITE_POP.frameAt(t - DROP), MID, 98 - (int)(sinf(k * (float)M_PI) * 16));
+    if (lift) c.line(MID, 0, MID, 40 - lift, col::cream);
+    c.sprite(SPRITE_POP, SPRITE_POP.frameAt(t - DROP), MID, 98 - (int)(sinf(k * (float)M_PI) * 16) - lift);
   }
-  if (t > DROP) {
+  if (t > DROP && !lift) {
     char line[40];
     unsigned min = (now - seen[spot].born) / 60000;
     if ((t / 2000) % 2 == 0) snprintf(line, sizeof line, "%s", city.spots[spot].name);

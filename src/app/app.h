@@ -6,6 +6,9 @@
 
 struct Input { bool down; int x, y; bool shake; };   // x, y in canvas pixels
 
+// Choices made in the drop-down menu. main.cpp saves them when they change.
+struct Settings { bool background = true; };
+
 class App {
  public:
   enum Mode { MAP, POP, DIZZY };
@@ -16,6 +19,7 @@ class App {
   Canvas view{nullptr};
   MapView map;
   Mode mode = MAP;
+  Settings settings;
   int dizzyCast() const { return dizzyWho; }
   bool peeking() const { return peekOn; }
 
@@ -36,6 +40,11 @@ class App {
   int dizzyWho = 0;                      // picked at random for each shake
   bool peekOn = false;                   // the visitor who pops in after a shake
   uint32_t peekAt = 0;
+  int visitor = 0;
+  bool popBackground = true;             // the setting when this pop-up opened
+  // menu
+  bool menuOn = false;
+  uint32_t menuAt = 0;
   // alert
   uint32_t alertAt = 0;
   int alertSpot = -1;
@@ -48,6 +57,8 @@ class App {
   void drawMap(Canvas& c);
   void drawHud(Canvas& c);
   void drawPeek(Canvas& c);
+  void drawMenu(Canvas& c);
+  bool tapMenu(int x, int y);
   void drawPop(Canvas& c, uint32_t t);
   void drawDizzy(Canvas& c, uint32_t t);
 };

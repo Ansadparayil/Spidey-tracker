@@ -48,6 +48,10 @@ static int shots(std::string d) {
   run(350);                         save(d + "3_swoop.bmp");
   run(1300);                        save(d + "4_pop.bmp");
   restart(); run(16, {false, 0, 0, true}); run(1500); save(d + "5_dizzy.bmp");
+  restart(); press(CANVAS / 2, 26); run(300); save(d + "9_menu.bmp");
+  press(CANVAS / 2 + 36, 55); press(20, 116); run(100);      // background off, close the menu
+  press(205 - (int)app->map.x, 317 - (int)app->map.y); run(600); save(d + "9_over1.bmp");
+  run(1800); save(d + "9_over2.bmp");
   restart(); run(16, {false, 0, 0, true}); run(DIZZY_MS + IRIS_MS + 900); save(d + "9_peek.bmp");
   restart(); run(NEW_SIGHTING_MS / 2 + 1000); save(d + "6_alert.bmp");
   restart(); for (int i = 0; i < 6; i++) swipe(60, 180, 180, 60); run(1500); save(d + "7_corner.bmp");

@@ -34,6 +34,7 @@
 #define DIZZY_MS        4500
 #define PEEK_CHANCE     100    // % of shakes after which someone pops in over the map
 #define PEEK_MS         3200   // how long she stays (tap her to send her away)
+#define GWEN_CHANCE     40     // % of visits that are Gwen (the first visitor); the rest are random
 #define IRIS_MS         380    // circle wipe open and close
 
 // ---- Shake ------------------------------------------------------------

@@ -14,9 +14,10 @@ artwork, see [assets/custom](assets/custom/README.md).
 | Drag or flick | Scrolls the map, with a soft stop at the edges |
 | Tap a badge | Opens the hero animation with the place and time |
 | Tap again, or wait | Closes it |
+| Tap the name plate | Drops down a menu. **Background** off makes him drop in over the live map. Remembered after power-off |
 | Tap the alert card | Jumps to the new sighting |
 | Tap the radar | Jumps to the newest sighting |
-| Shake | A dizzy character picked at random, then a visitor pops in over the map (tap her to send her away) |
+| Shake | A dizzy character picked at random, then a random visitor pops in over the map (tap to send them away) |
 
 Badges are red when fresh, then green, then grey. A yellow arrow on the rim points to
 the newest sighting when it is off screen. Sightings are made up by the device: there is no live data.
@@ -75,6 +76,7 @@ picture. That is why the same code runs on both the board and your Mac.
 | Other colours | `namespace col` in `src/app/canvas.h` | upload |
 | Name plate, radar, badges, alert card | `drawMap` and `drawHud` in `src/app/app.cpp` | upload |
 | Scene backgrounds and captions | `drawPop` and `drawDizzy` in `src/app/app.cpp` | upload |
+| Switches in the drop-down menu | `Settings` in `src/app/app.h`, `MENU` in `src/app/app.cpp`, and the saving lines in `src/main.cpp` | upload |
 | What a tap does | `App::tap` in `src/app/app.cpp` | upload |
 | The hero, using your own art | files in `assets/custom/` | `python3 tools/make_sprites.py`, upload |
 | Which sheet, poses or logo is used | `assets/sprites.json` | `python3 tools/make_sprites.py`, upload |
@@ -104,6 +106,11 @@ The tap and shake characters are cut from the sheets in `assets/heros/` by `asse
 1. Copy an entry in `assets/sprites.json` and give it a new name, such as `dizzy_extra`.
 2. Run `python3 tools/make_sprites.py`.
 3. Add `&SPRITE_DIZZY_EXTRA` to `DIZZY_CAST` at the top of `src/app/app.cpp`.
+
+To add a **visitor**, copy any `visitor_...` entry in `assets/sprites.json`, give it a new name, set its
+sheet and frames, and run `make_sprites.py`. Keep `"group": "visitors"`: that line is what puts it in
+the random pick. No code changes are needed. `GWEN_CHANCE` in `src/config.h` sets how often the first
+visitor in the list is chosen.
 
 `PEEK_CHANCE` in `src/config.h` sets how often the visitor pops in after a shake (0 = never, 100 = always).
 
