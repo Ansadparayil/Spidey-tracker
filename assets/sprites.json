@@ -5,8 +5,8 @@
                       "frames": [[0,0],[1,0],[2,0],[1,0]], "fps": 5, "loop_from": 0 },
 
   "badge_fresh":    { "image": "logo/2.png", "max_size": 25 },
-  "badge_recent":   { "image": "logo/1.png", "max_size": 25 },
-  "badge_old":      { "image": "logo/1.png", "max_size": 25, "grey": true },
+  "badge_recent":   { "image": "logo/2.png", "max_size": 25 },
+  "badge_old":      { "image": "logo/2.png", "max_size": 25, "grey": true },
 
   "dizzy_unmasked": { "sheet": "heros/Spider-Man Character Set 01.png", "cell": 48, "scale": 3,
                       "frames": [[6,4],[7,4],[8,4],[7,4]], "fps": 7, "loop_from": 0 },
