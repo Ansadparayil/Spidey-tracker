@@ -51,6 +51,10 @@ From then on, join your home Wi-Fi and open `http://spidey.local`. The board onl
 the settings page, though it never shows the password. Your town's position (rounded to about 1 km) is sent to
 [Open-Meteo](https://open-meteo.com), which supplies the weather. Its free service is for non-commercial use.
 
+## 3D-printed case
+
+A radar-style case to print is in [housing](housing/README.md).
+
 ## How the files connect
 
 ```
