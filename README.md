@@ -53,7 +53,7 @@ the settings page, though it never shows the password. Your town's position (rou
 
 ## 3D-printed case
 
-A radar-style case to print is in [housing](housing/README.md).
+A pocket-compass case to print, with room for a battery, is in [housing](housing/README.md).
 
 ## How the files connect
 
